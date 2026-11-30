@@ -32,6 +32,18 @@ SPIKE_MAX_M = 0.008          # m; a marker that jumps out and straight back by m
                              # (805-file test: footprint never exceeds ~6 mm; beam jitter reaches 20 mm)
 MIN_TRACKED_PCT = 70         # warn when fewer than this % of the window frames have all four paws tracked
 HEIGHT_CUTOFF_X = -0.020     # m; heights are blanked once the right hind toe X reaches this (same for old and new camera)
+# Beamwalk auto floor = top of the beam, a tilted line fitted to the standing front toe (see ex_filtering.beam_lines).
+# Values from 1405 beam sessions (27 animals, 4-52 weeks, old + new camera setup).
+BEAM_STILL_M = 0.0005        # m/frame; a front toe moving less than this is standing on the beam
+BEAM_MIN_FRAMES = 30         # fewer standing front-toe frames than this = no beam line (heights left as is)
+# Beam tilt (dY/dX of the beam line) per view: right -18..-3, left -12..-2 mm/m (5-95%). A fit outside the range
+# (animal barely moves, or stands with a front paw lifted) uses the default (the median).
+BEAM_SLOPE_RANGE = {'Right': (-0.025, 0.0), 'Left': (-0.020, 0.002)}
+BEAM_SLOPE_DEFAULT = {'Right': -0.010, 'Left': -0.007}
+# Beam level (line at X = 0, m) seen per camera setup, +-3 mm. Outside = the front toes were not on the beam
+# (e.g. animal hanging below it): CHECK THIS VIDEO warning. The old setup moved between recording days.
+BEAM_LEVEL_RANGE = {"old": {'Right': (0.417, 0.452), 'Left': (-0.011, 0.010)},
+                    "new": {'Right': (0.416, 0.435), 'Left': (-0.013, 0.002)}}
 
 
 def default_swing_speed(animal_choice, experiment):
@@ -72,11 +84,22 @@ def settings_rows(animal_choice="0"):
         ("Removed positions", "Body length", f"{lo:g}-{hi:g} x median",
          "Nose to tail base outside this range of the session median: the whole frame is removed."),
         ("Floor", "Floor percentile", f"{FLOOR_PCT}th",
-         "Auto floor = this percentile of the hind toe height (the resting toe level)."),
+         "Auto floor (ground and grid) = this percentile of the hind toe height (the resting toe level)."),
+        ("Floor", "Beam reference (beamwalk)", "front toe line",
+         "Auto floor on the beam = top of the beam, a tilted line fitted to the front toe while it stands still. "
+         "Heights are measured from the beam under each marker, so a paw below the beam is negative."),
+        ("Floor", "Beam standing toe", f"< {mm(BEAM_STILL_M)} / frame, >= {BEAM_MIN_FRAMES} frames",
+         "Front toe frames that count as standing on the beam, and how many are needed to fit the line."),
+        ("Floor", "Beam tilt", "R {:g} to {:g}, L {:g} to {:g} mm/m".format(
+            *(v * 1000 for side in ('Right', 'Left') for v in BEAM_SLOPE_RANGE[side])),
+         "A fitted tilt outside this range is replaced by the typical tilt (warning in the log)."),
         ("Floor", "Height cutoff", f"X = {mm(HEIGHT_CUTOFF_X)}",
          "With the height cutoff on, heights are blanked once the right hind toe reaches this X position."),
         ("Warnings", "Body check failures", f"> {MAX_BAD_FRACTION:.0%}",
          "More of the window than this failing the body checks: 'CHECK THIS VIDEO' warning."),
+        ("Warnings", "Beam level", "per camera setup",
+         "Beam level outside the range seen for the chosen old/new setup: 'CHECK THIS VIDEO' warning "
+         "(front toes probably not on the beam)."),
         ("Warnings", "Tracked frames", f"< {MIN_TRACKED_PCT}%",
          "Fewer window frames than this with all four paws tracked: low tracking warning."),
     ]

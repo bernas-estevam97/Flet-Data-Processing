@@ -31,8 +31,8 @@ def build_tutorial_view(page: ft.Page) -> ft.Control:
    - **Animal Species**: Select *Mus Musculus* or *Acomys*. Also sets the tracking jump limit (see **How Filtering Cleans Your Data** below).
    - **Cutoff Starts Where?**: The marker that marks the start of movement (Tail Tip, Tail Center, Tail Base, or Both Paws). Movement ends when the nose reaches its exit position.
 4. **Floor & Height Reference**:
-   - **Floor Reference**: *Auto* (recommended) measures the floor in each file from the resting hind toe, so heights stay correct when the setup moves between sessions. *Fixed* uses the stored constant for the selected species, experiment and camera.
-   - **Camera Settings**: Old vs New camera setup. Shown only with a *Fixed* floor, where it selects the stored constant.
+   - **Floor Reference**: *Auto* (recommended) measures the floor in each file from the resting hind toe, so heights stay correct when the setup moves between sessions. On the **Beamwalk** the floor is the top of the beam instead (see **How Filtering Cleans Your Data** below). *Fixed* uses the stored constant for the selected species, experiment and camera; keep it for rare checks against the manual measurements.
+   - **Camera Settings**: Old vs New camera setup. Shown with a *Fixed* floor, where it selects the stored constant, and on the **Beamwalk**, where *Auto* uses it to flag files whose beam level does not fit that setup.
    - **Hind Paw Height Cutoff**: Blanks height, clearance and drag values once the right hind toe reaches X = """ + mm(HEIGHT_CUTOFF_X) + """.
 5. **Paw Swing Detection**:
    - **Swing Speed Threshold (m/s)**: Paw speed and acceleration are kept only for frames where that paw moves faster than this value (swing phase). The recommended value fills in when you pick the experiment or species (Groundwalk/Gridwalk 0.1, Beamwalk 0.03). Use the reset button to restore it. Enter **0** to keep every frame.
@@ -70,6 +70,7 @@ def build_tutorial_view(page: ft.Page) -> ft.Control:
    - **Spikes** remove one-frame out-and-back jitter (common on the beam). Tail markers are skipped because the tail really whips that fast.
 4. **Kinematics rebuilt**: Every measurement with a known formula (heights, distances, angles, paw speed and acceleration) is recomputed from the cleaned `Positions (used)` sheet. Paw speed and acceleration use a Savitzky-Golay derivative (window 5, order 2). Columns without a formula are kept from the `Kinematics` sheet and listed in the log.
 5. **Floor and heights**: Heights are measured from the floor (Auto or Fixed). The optional height cutoff blanks heights once the right hind toe reaches X = """ + mm(HEIGHT_CUTOFF_X) + """.
+   - **Beamwalk (Auto)**: the floor is the top of the beam. The beam is tilted in the image and its level moves between recording days, so each file gets its own line, fitted to the front toe while it stands on the beam (front paws stay on top; hind paws often slip). Each height is measured from the beam directly under its marker, so **a paw below the beam is negative**: the hind toe reads about 0 on a clean step and -10 to -15 mm when it slips or drags. Nose and tail tip heights keep their sign too (a hanging tail is negative). The log warns when the beam tilt could not be fitted (typical tilt used) and says "CHECK THIS VIDEO" when the beam level does not fit the selected camera setup (front toes probably not on the beam).
 6. **Swing only**: Paw speed and acceleration are kept only above the swing speed threshold.
 7. **Quality control**: `QC` columns are added, and the log flags files that need checking ("CHECK THIS VIDEO", low tracking).
 8. **Statistics**: Mean, Std, Median, Min, Max, IQR, P5-P95 Range and Time Duration are added below the data.
@@ -78,7 +79,7 @@ def build_tutorial_view(page: ft.Page) -> ft.Control:
 
 """ + settings_table + """
 
-These values were tuned on about 800 files across groundwalk, gridwalk and beam sessions. Acomys values other than the jump limit are provisional until more Acomys sessions are tested. Each file's log entry lists what was removed and why.
+These values were tuned on about 800 files across groundwalk, gridwalk and beam sessions; the beam floor values on 1405 beam sessions (27 Mus animals, 4-52 weeks, old and new camera setup). Acomys values other than the jump limit are provisional until more Acomys sessions are tested. Each file's log entry lists what was removed and why.
                 """,
                 extension_set=ft.MarkdownExtensionSet.GITHUB_WEB
             )

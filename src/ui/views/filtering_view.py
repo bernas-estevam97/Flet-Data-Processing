@@ -125,13 +125,21 @@ def build_filtering_view(page: ft.Page) -> ft.Control:
     floor_hint = hint()
 
     def update_floor_hint(e=None):
-        if floor_dropdown.value == "auto":
+        beam = experiment_dropdown.value == "beamwalk"
+        if floor_dropdown.value == "auto" and beam:
+            floor_hint.value = ("Floor = top of the beam, a tilted line fitted to the standing front toe in each "
+                                "file. Paws below the beam come out negative. Set the camera so files whose beam "
+                                "level does not fit that setup are flagged in the log.")
+        elif floor_dropdown.value == "auto":
             floor_hint.value = ("Floor = resting level of the hind toe in each file. Heights stay correct "
                                 "when the camera or setup moves between sessions.")
         else:
             floor_hint.value = ("Uses the stored constant for the selected species, experiment and camera "
-                                "settings. Combinations without a constant are left as is.")
-        camera_dropdown.visible = floor_dropdown.value == "fixed"  # camera only selects the fixed constants
+                                "settings. Combinations without a constant are left as is."
+                                + (" On the beam, Auto is more accurate (the beam is tilted and moved between "
+                                   "recording days)." if beam else ""))
+        # camera selects the fixed constants; on the beam Auto also uses it to check the beam level
+        camera_dropdown.visible = floor_dropdown.value == "fixed" or beam
         if e is not None:
             page.update()
 
@@ -184,7 +192,11 @@ def build_filtering_view(page: ft.Page) -> ft.Control:
         update_swing_hint(e)
 
     swing_input.on_change = update_swing_hint
-    experiment_dropdown.on_select = reset_swing  # new experiment = its recommended threshold
+    def on_experiment(e):  # new experiment = its recommended threshold and its floor hint
+        update_floor_hint()
+        reset_swing(e)
+
+    experiment_dropdown.on_select = on_experiment
     update_swing_hint()
 
     # --- Advanced filter settings (read-only, from filter_settings.py) ---
