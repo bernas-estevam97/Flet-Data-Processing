@@ -35,7 +35,9 @@ HEIGHT_CUTOFF_X = -0.020     # m; heights are blanked once the right hind toe X 
 # Beamwalk auto floor = top of the beam, a tilted line fitted to the standing front toe (see ex_filtering.beam_lines).
 # Values from 1405 beam sessions (27 animals, 4-52 weeks, old + new camera setup).
 BEAM_STILL_M = 0.0005        # m/frame; a front toe moving less than this is standing on the beam
-BEAM_MIN_FRAMES = 30         # fewer standing front-toe frames than this = no beam line (heights left as is)
+BEAM_STILL_RETRY_M = 0.001   # m/frame; a view with too few standing frames at BEAM_STILL_M is retried with this looser
+                             # limit. The right (upside-down) view jitters more (front toe ~1.3-1.7 mm/frame vs ~0.8-1.2 left)
+BEAM_MIN_FRAMES = 30         # fewer standing front-toe frames than this (after the retry) = no beam line (heights blanked)
 # Beam tilt (dY/dX of the beam line) per view: right -18..-3, left -12..-2 mm/m (5-95%). A fit outside the range
 # (animal barely moves, or stands with a front paw lifted) uses the default (the median).
 BEAM_SLOPE_RANGE = {'Right': (-0.025, 0.0), 'Left': (-0.020, 0.002)}
@@ -90,6 +92,12 @@ def settings_rows(animal_choice="0"):
          "Heights are measured from the beam under each marker, so a paw below the beam is negative."),
         ("Floor", "Beam standing toe", f"< {mm(BEAM_STILL_M)} / frame, >= {BEAM_MIN_FRAMES} frames",
          "Front toe frames that count as standing on the beam, and how many are needed to fit the line."),
+        ("Floor", "Beam standing retry", f"< {mm(BEAM_STILL_RETRY_M)} / frame",
+         "A view with too few standing frames is fitted again with this looser limit (warning in the log). "
+         "If it still fails, that view's heights are blanked."),
+        ("Floor", "No floor found", "heights blanked",
+         "When no floor or beam line can be estimated for a view, its height columns are left empty (NaN) "
+         "instead of raw camera coordinates."),
         ("Floor", "Beam tilt", "R {:g} to {:g}, L {:g} to {:g} mm/m".format(
             *(v * 1000 for side in ('Right', 'Left') for v in BEAM_SLOPE_RANGE[side])),
          "A fitted tilt outside this range is replaced by the typical tilt (warning in the log)."),

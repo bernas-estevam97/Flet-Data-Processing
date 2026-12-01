@@ -70,7 +70,7 @@ OFFSET_MAP = {
 from filter_settings import (SWING_SPEED_DEFAULT, FLOOR_PCT, FROZEN_MIN_REPEATS, NOSE_EXIT_TOL, NOSE_HOLD_FRAMES,
                              NOSE_EXIT_ZONE, MAX_JUMP_M, START_MOVE_TOL, HIND_AHEAD_TOL, BODY_LENGTH_RANGE,
                              MAX_BAD_FRACTION, SPIKE_MAX_M, MIN_TRACKED_PCT, HEIGHT_CUTOFF_X,
-                             BEAM_STILL_M, BEAM_MIN_FRAMES, BEAM_SLOPE_RANGE, BEAM_SLOPE_DEFAULT, BEAM_LEVEL_RANGE,
+                             BEAM_STILL_M, BEAM_STILL_RETRY_M, BEAM_MIN_FRAMES, BEAM_SLOPE_RANGE, BEAM_SLOPE_DEFAULT, BEAM_LEVEL_RANGE,
                              default_swing_speed, max_jump)
 
 # --- Kinematics rebuilt from 'Positions (used)' ---
@@ -187,7 +187,7 @@ def session_floors(raw_win):
     return floor_r, floor_l
 
 
-def beam_lines(win):
+def beam_lines(win, still_m=BEAM_STILL_M):
     """(beamwalk) Top of the beam in each side view as a line Y = a + b*X, fitted (Theil-Sen, robust to
     outliers) to the FRONT toe while it stands still. Returns ((b, a) right view, (b, a) left view, views where
     the default tilt was used); a line is None where there are fewer than BEAM_MIN_FRAMES standing frames.
@@ -199,14 +199,16 @@ def beam_lines(win):
     - the front toe while standing sits on the line within +-2-3 mm, and sessions recorded the same day agree
       within ~1 mm.
     A slope outside BEAM_SLOPE_RANGE (animal barely moves, or stands with a front paw lifted) is replaced by
-    BEAM_SLOPE_DEFAULT and only the intercept is fitted."""
+    BEAM_SLOPE_DEFAULT and only the intercept is fitted.
+    A view with fewer than BEAM_MIN_FRAMES standing frames is fitted again with the looser BEAM_STILL_RETRY_M
+    limit (the right view jitters more); the fourth value returned lists the views where that retry was used."""
     lines, defaulted = [], []
     for side in ('Right', 'Left'):
         x, y = _xy(win, f'Paw/Tao/Front/{side}')
         line = None
         if x is not None:
             y = y.abs() if side == 'Right' else y
-            still = (np.hypot(x.diff(), y.diff()) < BEAM_STILL_M) & x.notna() & y.notna()
+            still = (np.hypot(x.diff(), y.diff()) < still_m) & x.notna() & y.notna()
             if still.sum() >= BEAM_MIN_FRAMES:
                 b, a = theilslopes(y[still], x[still])[:2]
                 lo, hi = BEAM_SLOPE_RANGE[side]
@@ -216,7 +218,15 @@ def beam_lines(win):
                     defaulted.append(side)
                 line = (b, a)
         lines.append(line)
-    return lines[0], lines[1], defaulted
+    retried = []
+    if still_m < BEAM_STILL_RETRY_M and (lines[0] is None or lines[1] is None):
+        r2, l2, d2, _ = beam_lines(win, still_m=BEAM_STILL_RETRY_M)
+        for i, (side, new) in enumerate((('Right', r2), ('Left', l2))):
+            if lines[i] is None and new is not None:
+                lines[i] = new
+                retried.append(side)
+                defaulted += [s for s in d2 if s == side]
+    return lines[0], lines[1], defaulted, retried
 
 
 def beam_y(pos, col, line):
@@ -558,7 +568,11 @@ def filter_excel_by_column(file_info_tuple, choice, animal_choice, experiment, o
                 if beam:
                     # Beam: tilted line from the standing front toe over the WHOLE walk (see beam_lines); heights
                     # are relative to the beam under each marker, so a paw below the beam is negative.
-                    floor_r, floor_l, defaulted = beam_lines(raw_win_real)
+                    floor_r, floor_l, defaulted, retried = beam_lines(raw_win_real)
+                    if retried:
+                        captured_warnings.append(
+                            f"Beam line in the {' and '.join(retried)} view fitted with the looser standing limit "
+                            f"({BEAM_STILL_RETRY_M * 1000:.1f} mm/frame): too few frames below {BEAM_STILL_M * 1000:.1f} mm/frame.")
                     if defaulted:
                         captured_warnings.append(
                             f"Beam tilt could not be fitted in the {' and '.join(defaulted)} view (front toe standing "
@@ -598,7 +612,12 @@ def filter_excel_by_column(file_info_tuple, choice, animal_choice, experiment, o
                         reason = "movement window is empty"
                     else:
                         reason = "hind toe has no tracked positions in the window"
-                    captured_warnings.append(f"Floor not estimated ({reason}); heights left as is.")
+                    # Raw camera coordinates are not heights: blank the columns of the view(s) without a floor so
+                    # a failure shows as a gap in the merged data instead of an impossible value.
+                    no_floor = (right_cols if floor_r is None else []) + (left_cols if floor_l is None else [])
+                    df_kin_filtered[no_floor] = np.nan
+                    captured_warnings.append(f"Floor not estimated ({reason}); heights of that view blanked (NaN): "
+                                             f"{', '.join(no_floor)}.")
                 def fmt(f):  # beam line (slope, intercept) or floor value
                     return None if f is None else (f"{f[1]:.4f}{f[0]:+.4f}*X" if isinstance(f, tuple) else round(f, 4))
                 info.append(f"{'beam' if beam else 'floor'} R={fmt(floor_r)} L={fmt(floor_l)}")
