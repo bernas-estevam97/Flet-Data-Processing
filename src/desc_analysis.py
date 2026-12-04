@@ -5,7 +5,7 @@ import pandas as pd
 import multiprocessing
 from multiprocessing import Pool, freeze_support
 from multiprocessing.pool import ThreadPool
-from process_manager import can_spawn_processes, worker_count, sort_by_ids
+from process_manager import can_spawn_processes, worker_count, sort_by_ids, parse_file_id, parse_removals, strip_id_text, preview_ids
 
 # Reconfigure stdout to utf-8 and line buffering
 try:
@@ -46,12 +46,7 @@ def extract_data_from_excel(file_path):
     if df_filtered is None:
         return {'error': f"[ERROR] Error reading {file_name}: {'; '.join(read_errors)}"}
 
-    parts = file_name.split("_")
-    file_id_split = "_".join(parts[:parts.index("out")]) if "out" in parts else file_name
-    # Drop date parts (e.g. _09.07.26 or _09-07-2026) before the trial regex, which would otherwise match "_09."
-    file_id_split = re.sub(r'_\d{1,4}[.-]\d{1,2}[.-]\d{1,4}(?=_|$)', '', file_id_split)
-
-    base_id = re.sub(r'_\d{1,2}(?=_|\.|$)', '', file_id_split, count=1)
+    ids = parse_file_id(file_name)
 
     # 1. Extract Header Row
     header_row_raw = df_filtered.iloc[0]
@@ -95,17 +90,31 @@ def extract_data_from_excel(file_path):
         'error': None,
         'skipped': False,
         'file_path': file_path,
-        'original_id': file_id_split,
-        'base_id': base_id,
+        'original_id': ids['original_id'],
+        'base_id': ids['base_id'],
         'header_stats': header_stats,
         'extracted_stats': extracted_stats,
         'duration_val': duration_val
     }
 
+def ask_id_removals(folder, id_key, user_tags=None):
+    """Terminal loop: show the IDs the files will get and let the user remove unwanted text from them."""
+    removals = []
+    while True:
+        ids = preview_ids(folder, id_key, user_tags, removals)
+        print(f"\nDetected IDs ({len(ids)}): {', '.join(ids)}")
+        print(f"Text removed so far: {', '.join(removals) or 'none'}")
+        text = input("Text to remove from IDs (comma-separated, 'reset' to undo, Enter to accept): ").strip()
+        if not text:
+            return removals
+        removals = [] if text.lower() == 'reset' else removals + parse_removals(text)
+
+
 def main(argv=None):
     argv = sys.argv if argv is None else argv
     should_group = False
     file_name = ""
+    removals = []
     
     # --- 1. Catch variables from Flet via argv ---
     if len(argv) > 1:
@@ -117,12 +126,15 @@ def main(argv=None):
             should_group = str(argv[4]).strip().lower() in ['y', 'yes', 'true', '1']
         if len(argv) > 5:
             file_name = argv[5]
+        if len(argv) > 6:
+            removals = parse_removals(argv[6])
 
         print(f"[START] Running Data Compilation...")
         print(f"[PATH] Input Folder: {folder_input}")
         print(f"[PATH] Output Folder: {folder_output}")
         print(f"[CONFIG] Experiment: {experiment_name.upper()}")
-        print(f"[CONFIG] Trial Grouping: {'Enabled (Mean per Subject)' if should_group else 'Disabled (Keep All Trials)'}\n")
+        print(f"[CONFIG] Trial Grouping: {'Enabled (Mean per Subject)' if should_group else 'Disabled (Keep All Trials)'}")
+        print(f"[CONFIG] Text removed from IDs: {', '.join(removals) or 'none'}\n")
         
         if not os.path.isdir(folder_input):
             print(f"[ERROR] The provided input path is not a valid directory: {folder_input}")
@@ -152,6 +164,7 @@ def main(argv=None):
         group_choice = input("Do you want to group the means according to the detected IDs? (y/n): ").strip().lower()
         should_group = group_choice in ['y', 'yes']
         file_name = input('Output file name (leave empty for default): ')
+        removals = ask_id_removals(folder_input, 'base_id' if should_group else 'original_id')
 
     # --- 3. GET FILES ---
     file_paths = sorted([
@@ -194,7 +207,7 @@ def main(argv=None):
         if master_header is None and res.get('header_stats'):
             master_header = res['header_stats']
 
-        current_id = res['base_id'] if should_group else res['original_id']
+        current_id = strip_id_text(res['base_id'] if should_group else res['original_id'], removals)
 
         for sheet_name, row_data in res['extracted_stats'].items():
             if sheet_name in compiled_stats:

@@ -2,7 +2,7 @@ import flet as ft
 import json
 from ui.theme import AppColors, create_card, button_hover_style, primary_button_style, danger_button_style
 from ui.terminal import TerminalWindow
-from process_manager import process_manager, start_task
+from process_manager import process_manager, start_task, preview_ids, parse_removals
 
 def build_stats_aio_view(page: ft.Page) -> ft.Control:
     status_text = ft.Text("System Ready", color=AppColors.TEXT_MUTED, size=14)
@@ -19,6 +19,7 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
         if folder_path:
             input_folder_path = folder_path
             selected_input_txt.value = folder_path
+            update_id_preview()
             page.update()
 
     async def invoke_output_picker(e):
@@ -34,6 +35,7 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
         input_folder_path = ""
         selected_input_txt.value = "No folder selected"
         status_text.value = "Filtered data folder reset."
+        update_id_preview()
         status_text.color = AppColors.TEXT_MUTED
         page.update()
 
@@ -88,7 +90,7 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
 
     tag_code_input = ft.TextField(
         label="Tag present in your data files", hint_text="e.g. F", width=280,
-        tooltip="Code exactly as it appears in the file name, e.g. F, M, WT, TG, BEAM.\nThis code is written into the Excel cell."
+        tooltip="Code as it appears in the file name, e.g. F, M, WT, Sh_ERCC6 (case is ignored).\nThis code is written into the Excel cell as you type it."
     )
     column_dropdown = ft.Dropdown(
         label="Goes into column", width=280, disabled=True,
@@ -138,6 +140,7 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
             for code, tag_col in active_file_tags.items() if tag_col == col
         ]
         tags_list_container.visible = bool(active_file_tags)
+        update_id_preview()
         page.update()
 
     def add_column(e):
@@ -175,7 +178,7 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
         refresh_tagging()
 
     def add_tag(e):
-        code = tag_code_input.value.strip().upper()
+        code = tag_code_input.value.strip()
         col = column_dropdown.value
         if not code:
             return
@@ -184,8 +187,9 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
             status_text.color = AppColors.ERROR
             page.update()
             return
-        if code in active_file_tags:
-            status_text.value = f"Tag '{code}' already goes into '{active_file_tags[code]}'."
+        existing = next((c for c in active_file_tags if c.lower() == code.lower()), None)
+        if existing:
+            status_text.value = f"Tag '{existing}' already goes into '{active_file_tags[existing]}'."
             status_text.color = AppColors.ERROR
             page.update()
             return
@@ -256,6 +260,36 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
         tooltip="Name of the Excel file to create. Leave empty for the default name.\nCharacters \\ / : * ? \" < > | are removed."
     )
 
+    id_removal_input = ft.TextField(
+        label="Text to remove from IDs (optional)", hint_text="e.g. CSB_XPC", expand=True,
+        tooltip="Comma-separated pieces of text to delete from every ID, ignoring case.\n"
+                "Tags are read before this removal, so removing text never hides a tag.\nCheck the preview below before running."
+    )
+    id_preview = ft.Text(size=12, color=AppColors.TEXT_MUTED, selectable=True)
+
+    def ordered_tags():
+        """Tags ordered by column, so output columns follow the order the user created them."""
+        return {code: col for col in column_headers for code, c in active_file_tags.items() if c == col}
+
+    def update_id_preview(e=None):
+        """Show the IDs the output will have, from the file names in the input folder."""
+        if not input_folder_path:
+            id_preview.value = "Select a filtered data folder to preview the IDs."
+        else:
+            try:
+                ids = preview_ids(input_folder_path, "pure_base_id" if group_trials_switch.value else "original_id",
+                                  ordered_tags(), parse_removals(id_removal_input.value))
+                shown = ", ".join(ids[:40]) + (f", ... (+{len(ids) - 40} more)" if len(ids) > 40 else "")
+                id_preview.value = f"IDs preview ({len(ids)}): {shown}" if ids else "No '*filtered.xlsx' files in this folder."
+            except OSError as err:
+                id_preview.value = f"Can't read folder: {err}"
+        if e is not None:
+            page.update()
+
+    id_removal_input.on_change = update_id_preview
+    group_trials_switch.on_change = update_id_preview
+    update_id_preview()
+
     TASK_ID = "stats_aio"
 
     terminal = TerminalWindow(page)
@@ -301,9 +335,7 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
         start_week, interval = schedule
 
         out_path = output_folder_path if output_folder_path else input_folder_path
-        # Order tags by column so output columns follow the order the user created them
-        ordered_tags = {code: col for col in column_headers for code, c in active_file_tags.items() if c == col}
-        tags_json_string = json.dumps(ordered_tags)
+        tags_json_string = json.dumps(ordered_tags())
         should_group = "y" if group_trials_switch.value else "n"
 
         status_text.value = "Generating AIO statistics..."
@@ -318,7 +350,7 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
         page.update()
 
         try:
-            process = await start_task("desc_analysis_aio", [input_folder_path, out_path, "Tagged_Experiment", tags_json_string, should_group, str(start_week), str(interval), file_name_input.value or ""])
+            process = await start_task("desc_analysis_aio", [input_folder_path, out_path, "Tagged_Experiment", tags_json_string, should_group, str(start_week), str(interval), file_name_input.value or "", id_removal_input.value or ""])
             process_manager.register(TASK_ID, "AIO Statistics", process)
 
             line_count = 0
@@ -391,6 +423,9 @@ def build_stats_aio_view(page: ft.Page) -> ft.Control:
             ft.Row([tag_code_input, column_dropdown, add_tag_btn], spacing=10),
             tags_list_container,
             ft.Row([group_trials_switch], spacing=15),
+            ft.Text("3. Remove text you don't want in the IDs and check the preview.", weight=ft.FontWeight.BOLD, size=13),
+            ft.Row([id_removal_input]),
+            id_preview,
         ], spacing=15),
         title="Dynamic File Tagging & Grouping",
         icon=ft.Icons.LABEL

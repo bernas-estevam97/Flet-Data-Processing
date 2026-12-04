@@ -104,6 +104,8 @@ These values were tuned on about 800 files across groundwalk, gridwalk and beam 
 4. **Group Trials (Calculate Means)**: 
    - **Enabled**: Automatically detects trial numbers (e.g. `_1`, `_2`) and computes subject averages.
    - **Disabled**: Preserves each trial row individually without subject averaging.
+   - **Text to remove from IDs (optional)**: Comma-separated text to delete from every Id, ignoring case, e.g. `CSB_XPC`. The preview below the field shows the Ids the output will have and updates as you type.
+   - Ids are cut at `_out_` when the file name has it. Otherwise the `.xlsx` extension and a trailing `_filtered` are removed.
 5. **Run**: Click **Run Descriptive Statistics** to generate an Excel workbook with sheets for `Mean`, `Std`, `Median`, `Min`, `Max`, `IQR`, `P5-P95 Range`, and `Time Duration`.
    - **IQR** (Q3 − Q1): spread of the middle 50% of frames.
    - **P5-P95 Range** (P95 − P5): amplitude of the middle 90% of frames, e.g. range of motion or swing height.
@@ -125,7 +127,7 @@ These values were tuned on about 800 files across groundwalk, gridwalk and beam 
             ft.Markdown(
                 """
 1. **Create Column Headers**: Type a name in "New column header name" and click **Add Column** (or press Enter). Each header becomes a new column in the output Excel file, e.g. `Experimental Group`, `Gender`, `Test`. Click the ✕ on a header to remove it and its tags.
-2. **Add File Tags**: Type a tag present in your data files in "Tag present in your data files", pick the column it goes into from the **Goes into column** dropdown, then click **Add Tag**. The cell value is the tag itself.
+2. **Add File Tags**: Type a tag present in your data files in "Tag present in your data files", pick the column it goes into from the **Goes into column** dropdown, then click **Add Tag**. The cell value is the tag as you typed it. Case is ignored when matching, and tags may contain `_` (e.g. `Sh_ERCC6`).
    - `WT` ➔ `Experimental Group`, `TG` ➔ `Experimental Group`
    - `F` ➔ `Gender`, `M` ➔ `Gender`
    - `BEAM` ➔ `Test`
@@ -141,6 +143,7 @@ These values were tuned on about 800 files across groundwalk, gridwalk and beam 
 
 5. **Select Filtered Folder**: Choose the folder containing your `_filtered.xlsx` files. Optionally type an **Output file name**; leave it empty for `TAGGED_EXPERIMENT_AIO_descriptive_statistics.xlsx`. Rows are sorted by `Ids`.
 6. **Group Trials by ID & Tags**: Averages trials (`_01`, `_02`, ...) that share the same Id, tags and timepoint into one row.
+   - **Text to remove from IDs (optional)**: Comma-separated text to delete from every Id, ignoring case, e.g. `CSB_XPC` turns `CSB_XPC_3005L` into `3005L`. Tags are read first, so removing text never hides a tag. Check the live IDs preview before you run.
 7. **Run**: Click **Run Descriptive AIO Statistics** to export tagged summary workbooks.
                 """,
                 extension_set=ft.MarkdownExtensionSet.GITHUB_WEB

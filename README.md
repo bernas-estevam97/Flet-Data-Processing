@@ -42,6 +42,8 @@ This tool collects the statistics from every filtered file into one Excel workbo
 
 Both statistics tools sort every sheet by `Ids` (natural order, so M2 comes before M10). Both statistics tools have an optional **Output file name** field. Leave it empty to use the default name. The app adds `.xlsx` and removes characters Windows does not allow in file names.
 
+Ids come from the file name. When the name has an `_out_` part, the Id is everything before it. Otherwise the `.xlsx` extension and a trailing `_filtered` are removed. Both statistics tools also have a **Text to remove from IDs** field: type comma-separated text (e.g. `CSB_XPC`) to delete it from every Id, ignoring case. A live preview shows the resulting Ids before you run. The terminal scripts ask the same thing in a loop: they show the Ids, you type text to remove (`reset` undoes), and Enter accepts.
+
 ### 3. Statistics – AIO (All-In-One)
 
 This tool does the same as Statistics. It also reads **tags** from the file names and turns them into columns. Set them up in two steps:
@@ -52,7 +54,7 @@ This tool does the same as Statistics. It also reads **tags** from the file name
    - `F`, `M` → *Gender*
    - `BEAM` → *Test*
 
-The tag itself becomes the cell value. Columns appear in the order you created them.
+The tag, as you typed it, becomes the cell value. Matching ignores case, and tags may contain `_` (e.g. `Sh_ERCC6`). Columns appear in the order you created them.
 
 Week codes such as `44W` automatically become a **Timepoint** column. In **Timepoint Schedule**, set the week of your first experiment and the number of weeks between experiments to match your protocol:
 

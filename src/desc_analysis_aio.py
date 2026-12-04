@@ -6,7 +6,7 @@ import pandas as pd
 import multiprocessing
 from multiprocessing import Pool, freeze_support
 from multiprocessing.pool import ThreadPool
-from process_manager import can_spawn_processes, worker_count, sort_by_ids
+from process_manager import can_spawn_processes, worker_count, sort_by_ids, week_to_timepoint, parse_file_id, parse_removals, strip_id_text, preview_ids
 import numpy as np
 
 # Reconfigure stdout to utf-8 and line buffering
@@ -17,15 +17,6 @@ try:
         sys.stdout.reconfigure(line_buffering=True)
 except Exception:
     pass
-
-def week_to_timepoint(weeks, start_week=4, interval=4):
-    """Map a week number to a timepoint: start_week -> 1, start_week + interval -> 2, ...
-
-    Returns (timepoint, aligned). aligned is False when the week is not on the protocol schedule.
-    """
-    offset = weeks - start_week
-    return offset // interval + 1, offset % interval == 0
-
 
 def extract_data_from_excel(file_path, user_tags, start_week=4, interval=4):
     """
@@ -57,42 +48,14 @@ def extract_data_from_excel(file_path, user_tags, start_week=4, interval=4):
     if df_filtered is None:
         return {'error': f"[ERROR] Error reading {file_id}: {'; '.join(read_errors)}"}
 
-    parts = file_id.split("_")
-    file_id_split = "_".join(parts[:parts.index("out")]) if "out" in parts else file_id
-    # Drop date parts (e.g. _09.07.26 or _09-07-2026) before the trial regex, which would otherwise match "_09."
-    file_id_split = re.sub(r'_\d{1,4}[.-]\d{1,2}[.-]\d{1,4}(?=_|$)', '', file_id_split)
-
-    # 1. Apply trial number removal for subject base_id
-    cleaned_id_str = re.sub(r'_\d{1,2}(?=_|\.|$)', '', file_id_split, count=1)
-
-    # 2. Extract Tags Dynamically based on user input.
+    # 1-2. IDs, tags and timepoint from the file name.
     # Tag meaning is the output column name, the tag code is the cell value (e.g. F -> Gender gives Gender = F).
     # Week parts (e.g. 44W) become Timepoint via the protocol schedule (default start 4W, every 4W: 44W -> 11).
     # Timepoint parts (e.g. T1) are already timepoints: T1 is the first timepoint week, T2 the next, ...
-    found_tags = {}
-    timepoint = None
-    clean_parts = []
+    ids = parse_file_id(file_id, user_tags, start_week, interval)
+    if ids['off_week'] is not None:
+        print(f"[WARNING] {file_id}: {ids['off_week']}W is not on the schedule (start {start_week}W, every {interval}W). Using Timepoint {ids['timepoint']}.", flush=True)
 
-    user_tags_upper = {k.upper(): v for k, v in user_tags.items()}
-
-    for p in cleaned_id_str.split("_"):
-        p_upper = p.upper()
-        week_match = re.fullmatch(r'(\d+)W', p_upper)
-        t_match = re.fullmatch(r'T(\d+)', p_upper)
-        if t_match and timepoint is None:
-            timepoint = int(t_match.group(1))
-        elif week_match and timepoint is None:
-            weeks = int(week_match.group(1))
-            timepoint, aligned = week_to_timepoint(weeks, start_week, interval)
-            if not aligned:
-                print(f"[WARNING] {file_id}: {weeks}W is not on the schedule (start {start_week}W, every {interval}W). Using Timepoint {timepoint}.", flush=True)
-        elif p_upper in user_tags_upper:
-            found_tags[user_tags_upper[p_upper]] = p_upper
-        else:
-            clean_parts.append(p)
-            
-    pure_base_id = "_".join(clean_parts)
-    
     # 3. Extract Header Row
     header_row_raw = df_filtered.iloc[0]
     header_stats = ["Ids"] + header_row_raw.iloc[1:].tolist()
@@ -135,10 +98,10 @@ def extract_data_from_excel(file_path, user_tags, start_week=4, interval=4):
         'error': None,
         'skipped': False,
         'file_path': file_path,
-        'original_id': file_id_split,
-        'pure_base_id': pure_base_id,
-        'tags': found_tags,
-        'timepoint': timepoint,
+        'original_id': ids['original_id'],
+        'pure_base_id': ids['pure_base_id'],
+        'tags': ids['tags'],
+        'timepoint': ids['timepoint'],
         'header_stats': header_stats,
         'extracted_stats': extracted_stats,
         'duration_val': duration_val
@@ -148,12 +111,26 @@ def worker_wrapper(args):
     """Helper wrapper for pool.map to pass multiple arguments."""
     return extract_data_from_excel(*args)
 
+def ask_id_removals(folder, id_key, user_tags=None):
+    """Terminal loop: show the IDs the files will get and let the user remove unwanted text from them."""
+    removals = []
+    while True:
+        ids = preview_ids(folder, id_key, user_tags, removals)
+        print(f"\nDetected IDs ({len(ids)}): {', '.join(ids)}")
+        print(f"Text removed so far: {', '.join(removals) or 'none'}")
+        text = input("Text to remove from IDs (comma-separated, 'reset' to undo, Enter to accept): ").strip()
+        if not text:
+            return removals
+        removals = [] if text.lower() == 'reset' else removals + parse_removals(text)
+
+
 def main(argv=None):
     argv = sys.argv if argv is None else argv
     should_group = False
     user_tags = {}
     start_week, interval = 4, 4
     file_name = ""
+    removals = []
 
     # --- 1. Catch variables from Flet via argv ---
     if len(argv) > 1:
@@ -177,6 +154,8 @@ def main(argv=None):
                 interval = int(argv[7])
             if len(argv) > 8:
                 file_name = argv[8]
+            if len(argv) > 9:
+                removals = parse_removals(argv[9])
         except ValueError:
             print("[ERROR] First timepoint and interval must be whole numbers of weeks.")
             return 1
@@ -186,7 +165,8 @@ def main(argv=None):
         print(f"[PATH] Output Folder: {folder_output}")
         print(f"[CONFIG] Tags Registered: {user_tags}")
         print(f"[CONFIG] Trial Grouping: {'Enabled (Group Subject ID & Tags)' if should_group else 'Disabled (Keep All Trials)'}")
-        print(f"[CONFIG] Timepoints: start {start_week}W, every {interval}W\n")
+        print(f"[CONFIG] Timepoints: start {start_week}W, every {interval}W")
+        print(f"[CONFIG] Text removed from IDs: {', '.join(removals) or 'none'}\n")
 
         if not os.path.isdir(folder_input):
             print(f"[ERROR] The provided input path is not a valid directory: {folder_input}")
@@ -233,6 +213,7 @@ def main(argv=None):
             print('[ERROR] Weeks must be whole numbers.')
             return
         file_name = input('Output file name (leave empty for default): ')
+        removals = ask_id_removals(folder_input, 'pure_base_id' if should_group else 'original_id', user_tags)
 
     if interval < 1:
         print("[ERROR] Interval between timepoints must be at least 1 week.")
@@ -288,7 +269,7 @@ def main(argv=None):
             base_stat_headers = res['header_stats'][1:] 
             master_header = ["Ids"] + tag_headers + base_stat_headers
 
-        current_id = res['pure_base_id'] if should_group else res['original_id']
+        current_id = strip_id_text(res['pure_base_id'] if should_group else res['original_id'], removals)
         current_tags = {**res['tags'], "Timepoint": res['timepoint']}
 
         # Align tag values to match master tag_headers
@@ -358,6 +339,13 @@ if __name__ == '__main__':
         assert week_to_timepoint(8, 2, 3) == (3, True)
         assert week_to_timepoint(9, 2, 3) == (3, False)  # off schedule
         assert week_to_timepoint(0, 3, 4) == (0, False)  # before first timepoint
+        ids = parse_file_id("CSB_XPC_3005L_T1_01_09.07.26_F_Sh_ERCC6_filtered.xlsx", {"F": "Gender", "SH_ERCC6": "Group", "Sh": "X"})
+        assert ids["original_id"] == "CSB_XPC_3005L_T1_01_F_Sh_ERCC6", ids        # no _out_: extension and _filtered dropped
+        assert ids["pure_base_id"] == "CSB_XPC_3005L", ids                         # underscore tag matched, ignoring case
+        assert ids["tags"] == {"Gender": "F", "Group": "SH_ERCC6"} and ids["timepoint"] == 1, ids
+        assert parse_file_id("M2_44W_1_DLC_out_x_filtered.xlsx")["original_id"] == "M2_44W_1_DLC"   # _out_ logic kept
+        assert strip_id_text("CSB_XPC_3005L", parse_removals("csb_xpc, ")) == "3005L"
+        assert strip_id_text("ABC", ["abc"]) == "ABC"                              # never empty
         print("selftest ok")
         sys.exit(0)
     freeze_support()

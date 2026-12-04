@@ -1,7 +1,7 @@
 import flet as ft
 from ui.theme import AppColors, create_card, button_hover_style, primary_button_style, danger_button_style
 from ui.terminal import TerminalWindow
-from process_manager import process_manager, start_task
+from process_manager import process_manager, start_task, preview_ids, parse_removals
 
 def build_stats_view(page: ft.Page) -> ft.Control:
     status_text = ft.Text("System Ready", color=AppColors.TEXT_MUTED, size=14)
@@ -18,6 +18,7 @@ def build_stats_view(page: ft.Page) -> ft.Control:
         if folder_path:
             input_folder_path = folder_path
             selected_input_txt.value = folder_path
+            update_id_preview()
             page.update()
 
     async def invoke_output_picker(e):
@@ -33,6 +34,7 @@ def build_stats_view(page: ft.Page) -> ft.Control:
         input_folder_path = ""
         selected_input_txt.value = "No folder selected"
         status_text.value = "Filtered data folder reset."
+        update_id_preview()
         status_text.color = AppColors.TEXT_MUTED
         page.update()
 
@@ -96,6 +98,31 @@ def build_stats_view(page: ft.Page) -> ft.Control:
         tooltip="Name of the Excel file to create. Leave empty for the default name.\nCharacters \\ / : * ? \" < > | are removed."
     )
 
+    id_removal_input = ft.TextField(
+        label="Text to remove from IDs (optional)", hint_text="e.g. CSB_XPC, _filtered", expand=True,
+        tooltip="Comma-separated pieces of text to delete from every ID, ignoring case.\nCheck the preview below before running."
+    )
+    id_preview = ft.Text(size=12, color=AppColors.TEXT_MUTED, selectable=True)
+
+    def update_id_preview(e=None):
+        """Show the IDs the output will have, from the file names in the input folder."""
+        if not input_folder_path:
+            id_preview.value = "Select a filtered data folder to preview the IDs."
+        else:
+            try:
+                ids = preview_ids(input_folder_path, "base_id" if group_trials_switch.value else "original_id",
+                                  removals=parse_removals(id_removal_input.value))
+                shown = ", ".join(ids[:40]) + (f", ... (+{len(ids) - 40} more)" if len(ids) > 40 else "")
+                id_preview.value = f"IDs preview ({len(ids)}): {shown}" if ids else "No '*filtered.xlsx' files in this folder."
+            except OSError as err:
+                id_preview.value = f"Can't read folder: {err}"
+        if e is not None:
+            page.update()
+
+    id_removal_input.on_change = update_id_preview
+    group_trials_switch.on_change = update_id_preview
+    update_id_preview()
+
     TASK_ID = "stats"
 
     terminal = TerminalWindow(page)
@@ -148,7 +175,7 @@ def build_stats_view(page: ft.Page) -> ft.Control:
         page.update()
 
         try:
-            process = await start_task("desc_analysis", [input_folder_path, out_path, experiment, should_group, file_name_input.value or ""])
+            process = await start_task("desc_analysis", [input_folder_path, out_path, experiment, should_group, file_name_input.value or "", id_removal_input.value or ""])
             process_manager.register(TASK_ID, "Descriptive Statistics", process)
 
             line_count = 0
@@ -212,6 +239,8 @@ def build_stats_view(page: ft.Page) -> ft.Control:
         ft.Column([
             ft.Row([experiment_dropdown], spacing=15),
             ft.Row([group_trials_switch], spacing=15),
+            ft.Row([id_removal_input]),
+            id_preview,
         ], spacing=15),
         title="Analysis Configuration",
         icon=ft.Icons.SETTINGS
