@@ -131,7 +131,8 @@ These values were tuned on about 800 files across groundwalk, gridwalk and beam 
    - `BEAM` ➔ `Test`
 
    Tags sharing a column fill the same column. Columns appear in the order you created them.
-3. **Timepoint Schedule**: Week parts like `44W` fill a `Timepoint` column automatically. Set **First timepoint (week)** and **Weeks between timepoints** to match your protocol. The default (start `4W`, every `4W`) gives `44W` ➔ `11`; start `2W`, every `3W` gives `2W` ➔ `1`, `5W` ➔ `2`, `8W` ➔ `3`. Weeks off the schedule show a warning in the terminal.
+3. **Timepoint Schedule**: Week parts like `44W` fill a `Timepoint` column automatically. Set **First timepoint (week)** and **Weeks between timepoints** to match your protocol. The default (start `4W`, every `4W`) gives `44W` ➔ `11`; start `2W`, every `3W` gives `2W` ➔ `1`, `5W` ➔ `2`, `8W` ➔ `3`. Weeks off the schedule show a warning in the terminal. Timepoint parts like `T1`, `T2` are used as is: `T1` is the first timepoint week, so `T1` ➔ `1`, `T2` ➔ `2`.
+   Date parts like `09.07.26` or `09-07-2026` are removed from the Ids (also in Step 2).
 4. **Result**: `2199_1R_44W_01_BEAM_WT_F_out_processed_filtered.xlsx` becomes the row:
 
 | Ids | Experimental Group | Gender | Test | Timepoint | ...stats |

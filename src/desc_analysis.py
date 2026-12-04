@@ -48,7 +48,9 @@ def extract_data_from_excel(file_path):
 
     parts = file_name.split("_")
     file_id_split = "_".join(parts[:parts.index("out")]) if "out" in parts else file_name
-    
+    # Drop date parts (e.g. _09.07.26 or _09-07-2026) before the trial regex, which would otherwise match "_09."
+    file_id_split = re.sub(r'_\d{1,4}[.-]\d{1,2}[.-]\d{1,4}(?=_|$)', '', file_id_split)
+
     base_id = re.sub(r'_\d{1,2}(?=_|\.|$)', '', file_id_split, count=1)
 
     # 1. Extract Header Row

@@ -106,6 +106,9 @@ Flet-Data-Processing/
 - UI flow (`stats_aio_view.py`): user first creates column headers (chips, deletable; "Ids"/"Timepoint" reserved), then adds tags found in file names and assigns each to a header via dropdown. Deleting a header deletes its tags.
 - Each tag maps a filename code to a column (e.g. `WT` ➔ `Experimental Group`, `F` ➔ `Gender`). Tags are sent as JSON ordered by header creation order, which sets output column order.
 - Week parts like `44W` become a `Timepoint` column via `week_to_timepoint(weeks, start_week, interval)`: `(weeks - start_week) // interval + 1`. Defaults start 4W, every 4W (`44W` ➔ `11`, same as the old weeks / 4). Off-schedule weeks print a `[WARNING]`.
+- Timepoint parts like `T1` map straight to the timepoint number (`T1` = first timepoint week = `1`), checked before week parts.
+- Terminal editions at repo root (untracked): `optimized_excel_descriptive_statistics.py` mirrors `desc_analysis.py`, `optimized_descriptive_stats_all_in_one.py` mirrors `desc_analysis_aio.py`. Same parsing and output, prompts only, no `process_manager` import (`sort_by_ids` inlined). Verified identical workbooks against the `src` scripts.
+- Both `desc_analysis.py` and `desc_analysis_aio.py` strip date parts (`_\d{1,4}[.-]\d{1,2}[.-]\d{1,4}`, e.g. `_09.07.26`) from the Id before the trial-number regex, which would otherwise remove `_09` from the date.
 - Schedule comes from the "Timepoint Schedule" card (first week, weeks between timepoints) with a live mapping preview.
 - CLI args: `input output experiment tags_json group(y/n) start_week interval file_name` (last three optional, default 4 4 and default name). `python desc_analysis_aio.py --selftest` checks the timepoint mapping.
 - Optional grouping averages trials sharing Id, tags and timepoint.

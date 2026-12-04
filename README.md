@@ -61,6 +61,10 @@ Week codes such as `44W` automatically become a **Timepoint** column. In **Timep
 
 Weeks that are not on the schedule show a warning in the terminal.
 
+Timepoint codes such as `T1`, `T2` are used as is. `T1` is the first timepoint week, so `T1` → `1` and `T2` → `2`.
+
+Date parts such as `09.07.26` or `09-07-2026` are removed from the Ids in both statistics tools. For example, `CSB_XPC_3005L_T1_01_09.07.26_F_NI_filtered.xlsx` gives Timepoint `1` and no date in the Id.
+
 ```
 2199_1R_44W_01_BEAM_WT_F_out_processed_filtered.xlsx
 ```

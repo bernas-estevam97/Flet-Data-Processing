@@ -59,6 +59,8 @@ def extract_data_from_excel(file_path, user_tags, start_week=4, interval=4):
 
     parts = file_id.split("_")
     file_id_split = "_".join(parts[:parts.index("out")]) if "out" in parts else file_id
+    # Drop date parts (e.g. _09.07.26 or _09-07-2026) before the trial regex, which would otherwise match "_09."
+    file_id_split = re.sub(r'_\d{1,4}[.-]\d{1,2}[.-]\d{1,4}(?=_|$)', '', file_id_split)
 
     # 1. Apply trial number removal for subject base_id
     cleaned_id_str = re.sub(r'_\d{1,2}(?=_|\.|$)', '', file_id_split, count=1)
@@ -66,6 +68,7 @@ def extract_data_from_excel(file_path, user_tags, start_week=4, interval=4):
     # 2. Extract Tags Dynamically based on user input.
     # Tag meaning is the output column name, the tag code is the cell value (e.g. F -> Gender gives Gender = F).
     # Week parts (e.g. 44W) become Timepoint via the protocol schedule (default start 4W, every 4W: 44W -> 11).
+    # Timepoint parts (e.g. T1) are already timepoints: T1 is the first timepoint week, T2 the next, ...
     found_tags = {}
     timepoint = None
     clean_parts = []
@@ -75,7 +78,10 @@ def extract_data_from_excel(file_path, user_tags, start_week=4, interval=4):
     for p in cleaned_id_str.split("_"):
         p_upper = p.upper()
         week_match = re.fullmatch(r'(\d+)W', p_upper)
-        if week_match and timepoint is None:
+        t_match = re.fullmatch(r'T(\d+)', p_upper)
+        if t_match and timepoint is None:
+            timepoint = int(t_match.group(1))
+        elif week_match and timepoint is None:
             weeks = int(week_match.group(1))
             timepoint, aligned = week_to_timepoint(weeks, start_week, interval)
             if not aligned:
